@@ -208,7 +208,12 @@ type OIDCState struct {
 	PKCEVerifier string
 	Provider     string
 	ReturnTo     string
-	ExpiresAt    time.Time
+	// LinkUserID is the user authenticated when the flow was started, or ""
+	// for an anonymous start. Only this user may have the new identity
+	// attached to their account at callback time — a session that appears
+	// only on the callback request never authorizes a link (login CSRF).
+	LinkUserID string
+	ExpiresAt  time.Time
 }
 
 // SessionContext carries request metadata recorded on a new session.

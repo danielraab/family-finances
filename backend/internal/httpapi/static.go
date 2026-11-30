@@ -21,12 +21,8 @@ import (
 // request, and the SPA-fallback swap below) carries it.
 func staticHandler(fsys fs.FS, analyticsScript string) http.Handler {
 	fileServer := http.FileServerFS(fsys)
-	indexBody, _ := fs.ReadFile(fsys, "index.html")
+	indexBody := buildIndex(fsys, analyticsScript)
 	notFoundBody, _ := fs.ReadFile(fsys, "404.html")
-
-	if analyticsScript != "" {
-		indexBody = bytes.Replace(indexBody, []byte("</head>"), append([]byte(analyticsScript), []byte("</head>")...), 1)
-	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A direct request for "/" or "/index.html" would otherwise be served
@@ -90,4 +86,19 @@ func (w *staticInterceptor) Write(p []byte) (int, error) {
 		return w.ResponseWriter.Write(w.swapOn404)
 	}
 	return w.ResponseWriter.Write(p)
+}
+
+// buildIndex returns the index.html bytes the static handler serves: the
+// bundle's file with analyticsScript spliced in before </head>. It is
+// deterministic, so New can call it independently to hash the inline scripts
+// of exactly the bytes that are served (see inlineScriptHashes).
+func buildIndex(fsys fs.FS, analyticsScript string) []byte {
+	if fsys == nil {
+		return nil
+	}
+	indexBody, _ := fs.ReadFile(fsys, "index.html")
+	if analyticsScript != "" {
+		indexBody = bytes.Replace(indexBody, []byte("</head>"), append([]byte(analyticsScript), []byte("</head>")...), 1)
+	}
+	return indexBody
 }

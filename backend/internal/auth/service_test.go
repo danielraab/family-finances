@@ -574,11 +574,14 @@ func TestExplicitLinkWhileAuthenticated(t *testing.T) {
 
 	me, _ := signInEmail(t, svc, mailer, "me@example.com")
 
-	// Authenticated: completing an OIDC flow attaches the identity to me, even
-	// though the OIDC email differs and is unverified.
-	redirect, _ := svc.StartOIDC(context.Background(), "")
-	state := redirect[strings.Index(redirect, "state=")+len("state="):]
-	linked, _, _, err := svc.CompleteOIDC(context.Background(), state, "code", me.ID, auth.SessionContext{})
+	// Authenticated at start and at callback as the same user: completing an
+	// OIDC flow attaches the identity to me, even though the OIDC email
+	// differs and is unverified.
+	start, err := svc.BeginOIDC(context.Background(), "", me.ID)
+	if err != nil {
+		t.Fatalf("BeginOIDC: %v", err)
+	}
+	linked, _, _, err := svc.CompleteOIDC(context.Background(), start.State, "code", me.ID, auth.SessionContext{})
 	if err != nil {
 		t.Fatalf("CompleteOIDC (linking): %v", err)
 	}
@@ -690,5 +693,45 @@ func TestServiceOIDCLogin(t *testing.T) {
 	off, _, _, _ := newSvc(t, p) // no OIDC client constructed
 	if label, ok := off.OIDCLogin(); ok || label != "" {
 		t.Fatalf(`OIDCLogin() with no provider = (%q, %v), want ("", false)`, label, ok)
+	}
+}
+
+// A session that appears only on the callback request never authorizes a
+// link: the callback URL may have been handed to a signed-in victim by an
+// attacker who started the flow (login CSRF).
+func TestOIDCCallbackSessionAloneDoesNotLink(t *testing.T) {
+	cases := []struct {
+		name    string
+		startAs string // "" = anonymous start
+	}{
+		{name: "anonymous start"},
+		{name: "started by another user", startAs: "other"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			oidc := &stubOIDC{claims: auth.OIDCClaims{Issuer: "https://idp.example", Subject: "attacker-sub", Email: "attacker@example.com", EmailVerified: true}}
+			svc, _, mailer, _ := newSvc(t, baseParams(), withOIDC(oidc))
+			victim, _ := signInEmail(t, svc, mailer, "victim@example.com")
+
+			linkUserID := ""
+			if tc.startAs != "" {
+				other, _ := signInEmail(t, svc, mailer, tc.startAs+"@example.com")
+				linkUserID = other.ID
+			}
+			start, err := svc.BeginOIDC(context.Background(), "", linkUserID)
+			if err != nil {
+				t.Fatalf("BeginOIDC: %v", err)
+			}
+			got, _, _, err := svc.CompleteOIDC(context.Background(), start.State, "code", victim.ID, auth.SessionContext{})
+			if err != nil {
+				t.Fatalf("CompleteOIDC: %v", err)
+			}
+			if got.ID == victim.ID {
+				t.Fatalf("identity was attached to the callback-only session user %q", victim.ID)
+			}
+			if got.Email != "attacker@example.com" {
+				t.Fatalf("resolved to %q, want the anonymous resolution (attacker@example.com)", got.Email)
+			}
+		})
 	}
 }

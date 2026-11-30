@@ -47,6 +47,41 @@ type Config struct {
 	// byte-identical to the bundled original. Not validated or sanitized —
 	// trusted the same way SMTP_PASSWORD or OIDC_CLIENT_SECRET are.
 	AnalyticsScript string
+
+	// CSP configures the Content-Security-Policy the backend sends on every
+	// response (internal/httpapi), including the escape hatches an
+	// AnalyticsScript that loads third-party code needs.
+	CSP CSPConfig
+}
+
+// CSPMode is one of the accepted CSP_MODE values.
+type CSPMode string
+
+const (
+	// CSPEnforce sends Content-Security-Policy (the default).
+	CSPEnforce CSPMode = "enforce"
+	// CSPReportOnly sends the same policy as
+	// Content-Security-Policy-Report-Only: violations are reported in the
+	// browser console but nothing is blocked.
+	CSPReportOnly CSPMode = "report-only"
+	// CSPOff sends no CSP header at all.
+	CSPOff CSPMode = "off"
+)
+
+// CSPConfig is the operator-tunable part of the Content-Security-Policy. The
+// base policy itself is fixed in internal/httpapi; these only switch it or
+// append extra sources to individual directives.
+type CSPConfig struct {
+	Mode CSPMode
+
+	// Extra source expressions appended to script-src, connect-src,
+	// img-src, style-src and frame-src respectively (CSP_*_EXTRA, each a
+	// space-separated list).
+	ScriptSrcExtra  []string
+	ConnectSrcExtra []string
+	ImgSrcExtra     []string
+	StyleSrcExtra   []string
+	FrameSrcExtra   []string
 }
 
 // AuthConfig is the authentication and session policy, all env-driven.
@@ -168,7 +203,8 @@ type OIDCConfig struct {
 
 // Load reads configuration from the environment, applying documented defaults
 // for anything unset. It returns an error only for a value that is set but
-// unparseable (a bad duration, a bad bool, an unknown SMTP_TLS mode); values
+// unparseable (a bad duration, a bad bool, an unknown SMTP_TLS or CSP_MODE
+// mode, a CSP source that could inject a directive); values
 // without a documented default (e.g. DatabaseURL, AUTH_BASE_URL) are returned
 // as-is and the caller is responsible for rejecting an empty value.
 func Load() (Config, error) {
@@ -253,6 +289,23 @@ func Load() (Config, error) {
 	}
 	if cfg.SMTP.TLS, err = smtpTLSEnv("SMTP_TLS", SMTPTLSStartTLS); err != nil {
 		return Config{}, err
+	}
+	if cfg.CSP.Mode, err = cspModeEnv("CSP_MODE"); err != nil {
+		return Config{}, err
+	}
+	for _, x := range []struct {
+		key string
+		dst *[]string
+	}{
+		{"CSP_SCRIPT_SRC_EXTRA", &cfg.CSP.ScriptSrcExtra},
+		{"CSP_CONNECT_SRC_EXTRA", &cfg.CSP.ConnectSrcExtra},
+		{"CSP_IMG_SRC_EXTRA", &cfg.CSP.ImgSrcExtra},
+		{"CSP_STYLE_SRC_EXTRA", &cfg.CSP.StyleSrcExtra},
+		{"CSP_FRAME_SRC_EXTRA", &cfg.CSP.FrameSrcExtra},
+	} {
+		if *x.dst, err = cspSourcesEnv(x.key); err != nil {
+			return Config{}, err
+		}
 	}
 
 	return cfg, nil
@@ -409,4 +462,30 @@ func smtpTLSEnv(key string, fallback SMTPTLSMode) (SMTPTLSMode, error) {
 	default:
 		return "", fmt.Errorf("config: %s: must be one of starttls|implicit|none, got %q", key, raw)
 	}
+}
+
+func cspModeEnv(key string) (CSPMode, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return CSPEnforce, nil
+	}
+	switch m := CSPMode(strings.ToLower(raw)); m {
+	case CSPEnforce, CSPReportOnly, CSPOff:
+		return m, nil
+	default:
+		return "", fmt.Errorf("config: %s: must be one of enforce|report-only|off, got %q", key, raw)
+	}
+}
+
+// cspSourcesEnv splits a space-separated list of CSP source expressions. A
+// token containing ';' or ',' (or a control character) is rejected: it could
+// end the directive and smuggle in another one (e.g. "x; script-src *").
+func cspSourcesEnv(key string) ([]string, error) {
+	fields := strings.Fields(os.Getenv(key))
+	for _, f := range fields {
+		if strings.ContainsAny(f, ";,") || strings.IndexFunc(f, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+			return nil, fmt.Errorf("config: %s: source %q must not contain ';', ',' or control characters", key, f)
+		}
+	}
+	return fields, nil
 }

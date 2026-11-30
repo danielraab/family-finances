@@ -145,8 +145,12 @@ func New(cfg config.Config, deps Deps) *http.Server {
 	if deps.Auth != nil {
 		handler = authResolve(deps.Auth, handler)
 	}
+	// The CSP allows exactly the inline scripts of the index.html the static
+	// handler serves (bundle + ANALYTICS_SCRIPT); buildIndex is
+	// deterministic, so hashing it here hashes the served bytes.
+	headers := newSecurityHeaderSet(cfg.CSP, inlineScriptHashes(buildIndex(deps.Static, deps.AnalyticsScript)))
 	return &http.Server{
 		Addr:    ":" + cfg.Port,
-		Handler: withMiddleware(handler, cfg.Log.Requests),
+		Handler: securityHeaders(withMiddleware(handler, cfg.Log.Requests), headers),
 	}
 }
