@@ -5,9 +5,7 @@
 The `/recurring` list, create, and edit pages for recurring transaction
 templates, and the manual "create a transaction from this template" flow
 into the existing entry-create form.
-
 ## Requirements
-
 ### Requirement: Recurring link in the sidebar
 
 The `Sidebar` navigation SHALL contain a "Recurring" item, visible to an
@@ -270,48 +268,44 @@ left at its default SHALL not count.
 
 ### Requirement: Returning to the recurring list restores the last-applied filters
 
-`/recurring` SHALL write its current filter state (`account_id`,
-`category_id`, `tag_id`, `include_self_transfer`,
-`self_transfer_both_legs`) to browser-local storage, keyed per visitor's
-browser (not synced to the account or the backend), whenever it changes.
-Arriving at `/recurring` with a completely bare URL — none of those
-parameters present at all — SHALL restore the visitor's most recently
-persisted filter state from that storage, replacing the URL rather than
-leaving the bare arrival in browser history, if any state has been
+`/recurring` SHALL restore the visitor's most recently persisted filter state
+from browser-local storage when it is arrived at with a completely bare URL —
+no `account_id`, `category_id`, `tag_id`, `include_self_transfer`, or
+`self_transfer_both_legs` parameter present at all — replacing the URL rather
+than leaving the bare arrival in browser history, if any state has been
 persisted. This applies to any ordinary navigation to bare `/recurring` (a
-sidebar link, a link from elsewhere in the app). Arriving with any explicit
-parameter already present SHALL NOT be overridden by persisted state — the
-explicit parameters apply exactly as they would with nothing persisted.
-When nothing has been persisted yet, a bare arrival SHALL show the
-unfiltered list, as today.
+sidebar link, or any other ordinary navigation). Arriving with any explicit
+parameter already present SHALL NOT be overridden by persisted state. When
+nothing has been persisted yet, a bare arrival SHALL fall back to the
+unfiltered recurring list.
+
+When a bare arrival restores a persisted non-bare state, `/recurring` SHALL NOT
+issue recurring list or summary requests using the bare URL's default filter
+state before the restore navigation completes. The first recurring list and
+summary queries for that arrival SHALL use the restored state.
 
 #### Scenario: A sidebar click restores the last-applied filters
 
-- **WHEN** an authenticated visitor applies an account filter and enables
-  "include self-transfers" on `/recurring`, navigates elsewhere in the
-  app, then clicks "Recurring" in the sidebar
-- **THEN** they land on `/recurring` with the same account filter and
-  self-transfer toggle applied, not the unfiltered list
+- **WHEN** an authenticated visitor applies an account filter on `/recurring`,
+  navigates elsewhere in the app, then clicks "Recurring" in the sidebar
+- **THEN** they land on `/recurring` with the same account filter applied, not
+  the unfiltered list
+- **AND** the recurring list does not first query using the unfiltered default
+  state
 
-#### Scenario: No persisted state shows the unfiltered list
+#### Scenario: No persisted state falls back to the default view
 
 - **WHEN** an authenticated visitor with nothing yet persisted opens a bare
   `/recurring`
-- **THEN** the unfiltered list is shown, as today
+- **THEN** the unfiltered recurring list applies
+- **AND** the recurring list queries using that unfiltered state
 
 #### Scenario: An explicit link is not overridden by persisted state
 
-- **WHEN** an authenticated visitor with a persisted category filter
-  follows a link to `/recurring?account_id={id}`
-- **THEN** the recurring list is filtered only by that account, not also by
-  the previously persisted category
-
-#### Scenario: Changing a filter persists it
-
-- **WHEN** an authenticated visitor changes a filter control on
-  `/recurring`
-- **THEN** the corresponding URL search parameter changes to match, and the
-  same state is written to browser-local storage
+- **WHEN** an authenticated visitor with a persisted account filter follows a
+  link to `/recurring?category_id={id}`
+- **THEN** the category filter from the URL applies
+- **AND** the persisted account filter is not restored
 
 ### Requirement: Creating and editing a recurring transaction
 
@@ -651,3 +645,4 @@ rather than opening a second modal on top of it.
 - **WHEN** the visitor activates the back affordance on a recurring
   summary reached from an entry summary
 - **THEN** the modal's content returns to that entry's summary
+

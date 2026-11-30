@@ -7,9 +7,7 @@ gate, the filterable/searchable/sortable, infinitely-scrolling entry
 ledger with its filter/search/sort state kept in the URL, and the
 create/edit form including inline tag creation. See
 `account-entries` for the backend capability.
-
 ## Requirements
-
 ### Requirement: Entries link in the sidebar
 
 The `Sidebar` navigation SHALL contain an "Entries" item, visible to an
@@ -34,7 +32,7 @@ SHALL be redirected to `/login`.
 
 ### Requirement: The entry ledger's filter, search, and sort state lives in the URL
 
-`/entries` SHALL represent its current account, category, tag, kind, date range, amount-magnitude range, and free-text search filters, and its sort field and direction, as typed URL search parameters, readable and writable through TanStack Router's search-param APIs. The amount range SHALL use optional non-negative `amount_from` and `amount_to` stored-scale integer values and SHALL match entries regardless of whether their displayed signed amount is positive or negative. Reloading a URL with search parameters SHALL reproduce the same filtered/sorted view. Arriving at `/entries` with an `account_id` parameter already set (for example, via the link from an account's details page) SHALL apply that filter immediately on load. Every change to this state SHALL also be written to browser-local storage, keyed per visitor's browser (not synced to the account or the backend) — see "Returning to the entry ledger restores the last-applied filters" for when that stored state is read back.
+`/entries` SHALL represent its current account, category, tag, kind, date range, amount-magnitude range, and free-text search filters, and its sort field and direction, as typed URL search parameters, readable and writable through TanStack Router's search-param APIs. The amount range SHALL use optional non-negative `amount_from` and `amount_to` stored-scale integer values and SHALL match entries regardless of whether their displayed signed amount is positive or negative. The ledger SHALL present the two bounds as one compact range control: its collapsed summary SHALL describe the active start and/or end magnitude, and activating it SHALL reveal both editable controls together in a small overlay. Each bound control SHALL offer an accessible clear action for that bound, and the compact trigger SHALL offer an accessible clear action for both bounds whenever either bound is active. Bound values in the controls and summary SHALL omit unnecessary trailing decimal zeroes while retaining every non-zero stored-precision digit. Reloading a URL with search parameters SHALL reproduce the same filtered/sorted view. Arriving at `/entries` with an `account_id` parameter already set (for example, via the link from an account's details page) SHALL apply that filter immediately on load. Every change to this state SHALL also be written to browser-local storage, keyed per visitor's browser (not synced to the account or the backend) — see "Returning to the entry ledger restores the last-applied filters" for when that stored state is read back.
 
 #### Scenario: A filtered view survives a reload
 
@@ -50,6 +48,26 @@ SHALL be redirected to `/login`.
 
 - **WHEN** an authenticated visitor types or pastes a negative value into either amount-range input
 - **THEN** that control retains the value as a positive magnitude and writes the corresponding non-negative stored-scale bound to the URL
+
+#### Scenario: Amount bounds share a compact overlay
+
+- **WHEN** an authenticated visitor activates the amount range control
+- **THEN** both start and end inputs are revealed together in its overlay, and its collapsed form shows a concise summary of the active range
+
+#### Scenario: Whole-number bounds omit decimal zeroes
+
+- **WHEN** an amount bound represents a whole major-unit value
+- **THEN** its control and collapsed summary show no decimal fraction
+
+#### Scenario: A fractional bound retains meaningful precision
+
+- **WHEN** an amount bound has non-zero digits after the decimal point
+- **THEN** its control and collapsed summary retain those digits but omit trailing zeroes
+
+#### Scenario: Amount bounds can be cleared individually or together
+
+- **WHEN** an authenticated visitor activates a bound's clear action or the compact trigger's clear action
+- **THEN** the selected bound or both bounds respectively are removed from the URL and ledger filter
 
 #### Scenario: Arriving with a preset account filter
 
@@ -258,47 +276,57 @@ this state.
 ### Requirement: Returning to the entry ledger restores the last-applied filters
 
 `/entries` SHALL restore the visitor's most recently persisted
-filter/search/sort state from browser-local storage when it is arrived at
-with a completely bare URL — no `account_id`, `category_id`, `tag_id`,
-`kind`, `range`, `from`, `to`, `q`, `sort`, `dir`, or `show_recurring`
-parameter present at all — replacing the URL rather than leaving the bare
-arrival in browser history, if any state has been persisted. This applies
-to every ordinary navigation to bare `/entries` (a sidebar link, a saved
-bookmark to `/entries` with no parameters, a link from elsewhere in the
-app), not only a specific round trip. Arriving with any explicit parameter
-already present SHALL NOT be overridden by persisted state — the explicit
-parameters apply exactly as they would with nothing persisted. When
-nothing has been persisted yet, a bare arrival SHALL fall back to the
-default view (see "The entry ledger defaults to the last 2 weeks").
+filter/search/sort state from browser-local storage when it is arrived at with
+a completely bare URL — no `account_id`, `category_id`, `tag_id`, `kind`,
+`range`, `from`, `to`, `q`, `sort`, `dir`, or `show_recurring` parameter
+present at all — replacing the URL rather than leaving the bare arrival in
+browser history, if any state has been persisted. This applies to every
+ordinary navigation to bare `/entries` (a sidebar link, a saved bookmark to
+`/entries` with no parameters, a link from elsewhere in the app), not only a
+specific round trip. Arriving with any explicit parameter already present SHALL
+NOT be overridden by persisted state — the explicit parameters apply exactly as
+they would with nothing persisted. When nothing has been persisted yet, a bare
+arrival SHALL fall back to the default view (see "The entry ledger defaults to
+the last 2 weeks").
+
+When a bare arrival restores a persisted non-bare state, `/entries` SHALL NOT
+issue `GET /api/entries` using the bare URL's default filter/search/sort state
+before the restore navigation completes. The first entries query for that
+arrival SHALL use the restored state.
 
 #### Scenario: A sidebar click restores the last-applied filters
 
 - **WHEN** an authenticated visitor applies a tag filter and a custom date
-  range on `/entries`, navigates elsewhere in the app, then clicks
-  "Entries" in the sidebar
+  range on `/entries`, navigates elsewhere in the app, then clicks "Entries" in
+  the sidebar
 - **THEN** they land on `/entries` with the same tag filter and date range
   applied, not the default view
+- **AND** the entries ledger does not first query entries with the default
+  last-2-weeks filter
 
 #### Scenario: Filters persist across a save-and-return round trip
 
 - **WHEN** an authenticated visitor applies a tag filter and a custom date
   range on `/entries`, opens an entry, and saves it
-- **THEN** they return to `/entries` with the same tag filter and date
-  range applied, not just the account
+- **THEN** they return to `/entries` with the same tag filter and date range
+  applied, not just the account
+- **AND** the entries ledger does not first query entries with the default
+  last-2-weeks filter
 
 #### Scenario: No persisted state falls back to the default view
 
 - **WHEN** an authenticated visitor with nothing yet persisted opens a bare
   `/entries`
-- **THEN** the default "Last 2 weeks" view applies, as described in "The
-  entry ledger defaults to the last 2 weeks"
+- **THEN** the default view applies, as described in "The entry ledger defaults
+  to the last 2 weeks"
+- **AND** the entries ledger queries entries using that default view
 
 #### Scenario: An explicit link is not overridden by persisted state
 
-- **WHEN** an authenticated visitor with a persisted category filter
-  follows a link to `/entries?account_id={id}`
-- **THEN** the entry list is filtered only by that account, not also by the
-  previously persisted category
+- **WHEN** an authenticated visitor with a persisted account filter follows a
+  link to `/entries?category_id={id}`
+- **THEN** the category filter from the URL applies
+- **AND** the persisted account filter is not restored
 
 ### Requirement: The entry ledger supports selecting loaded entries for a bulk action
 
@@ -878,43 +906,22 @@ whether the form has unsaved edits since it was loaded or last saved:
 
 ### Requirement: An entry's title opens a read-only summary modal
 
-Activating an entry's title SHALL open a read-only summary modal for that
-entry rather than navigating, wherever an entry is listed by title — the
-ledger (`/entries`), an account's recent-entries list, the `/reports`
-results table, and the dashboard's `entry_list` card. The summary SHALL
-show the entry's booking timestamp, account, title,
-description, category, tags, counterparty, location, signed amount, and
-running balance, each omitted when the entry does not carry it, plus the
-creator's name whenever `created_by` differs from the visitor. For a
-`self_transfer` entry it SHALL additionally name the counterpart account.
-Nothing in the summary SHALL be editable.
+The read-only entry summary SHALL show the server-computed balance immediately
+after the entry for every entry kind. A balance adjustment's distinct absolute
+reading SHALL remain visible when present and SHALL be labelled as a balance
+reading rather than as the general after-entry balance.
 
-The summary SHALL render from the entry data the listing already holds,
-issuing no further request when opened.
+#### Scenario: Transaction summary shows its resulting balance
 
-#### Scenario: Activating an entry title opens the summary
+- **WHEN** a visitor opens a transaction's read-only summary
+- **THEN** the summary displays the Entry's `after_balance` as “Balance after
+  entry”
 
-- **WHEN** an authenticated visitor activates an entry's title in the
-  ledger
-- **THEN** a read-only summary modal for that entry opens, and the browser
-  does not navigate away from the ledger
+#### Scenario: Adjustment distinguishes reading and result
 
-#### Scenario: The summary opens without a request
-
-- **WHEN** the summary modal opens for an entry already present in the
-  listing
-- **THEN** no additional entry request is issued
-
-#### Scenario: A self-transfer summary names both accounts
-
-- **WHEN** the summary opens for an entry whose `kind` is `self_transfer`
-- **THEN** it names both the entry's account and its counterpart account
-
-#### Scenario: Absent fields are omitted
-
-- **WHEN** the summary opens for an entry with no description, no
-  counterparty, and no location
-- **THEN** those rows are omitted rather than shown empty
+- **WHEN** a visitor opens a balance adjustment's read-only summary
+- **THEN** the summary separately labels its server-computed after-entry balance
+  and its recorded balance reading
 
 ### Requirement: The entry summary's Edit action follows the entry edit permission rule
 
@@ -1464,3 +1471,55 @@ autocomplete suggestion list, not to a tag the entry already has.
   carries a tag which has since been disabled
 - **THEN** that tag's name still appears among the entry's attached tags,
   and saving the form without removing it succeeds
+
+### Requirement: A transaction can be converted to a self-transfer from a dedicated route
+
+`/entries/{id}/edit` SHALL offer a "Transfer to self-transfer" action
+whenever the entry is a `kind: transaction` and the visitor otherwise
+qualifies to edit it (the same permission rule the edit form's own fields
+already require). Activating it SHALL navigate to a new, dedicated route
+(distinct from the edit form itself — not a mode-switch within it) that
+offers: a counterparty-account picker (offering only non-deleted,
+non-disabled accounts the visitor holds at least `append` permission on,
+sharing the entry's account's `currency`, excluding the entry's own
+account), and an explicit choice of which role the entry's own account
+plays in the resulting transfer — sender or receiver — with no default
+inferred from the entry's current amount sign. Submitting calls `POST
+/api/entries/{id}/self-transfer`. On success, the visitor SHALL be
+navigated to `/entries` (see "Returning to the entry ledger
+restores the last-applied filters"). The action SHALL NOT be offered for
+an entry whose `kind` is already `balance_adjustment` or `self_transfer`.
+
+#### Scenario: The conversion action appears on an editable transaction
+
+- **WHEN** a visitor with sufficient permission opens `/entries/{id}/edit`
+  for a `kind: transaction` entry
+- **THEN** a "Transfer to self-transfer" action is shown
+
+#### Scenario: The conversion action is absent for other kinds
+
+- **WHEN** a visitor opens `/entries/{id}/edit` for a `kind:
+  balance_adjustment` or `kind: self_transfer` entry
+- **THEN** no "Transfer to self-transfer" action is shown
+
+#### Scenario: The conversion action is absent on a read-only entry
+
+- **WHEN** a visitor without sufficient permission to edit a `kind:
+  transaction` entry opens `/entries/{id}/edit`
+- **THEN** no "Transfer to self-transfer" action is shown
+
+#### Scenario: The conversion route requires an explicit sender/receiver choice
+
+- **WHEN** a visitor opens the conversion route for a `kind: transaction`
+  entry
+- **THEN** neither "sender" nor "receiver" is preselected, and submitting
+  without choosing one shows a validation error rather than defaulting
+
+#### Scenario: A successful conversion returns to the entries list with prior filters restored
+
+- **WHEN** a visitor completes a conversion from `/entries` filtered to a
+  specific category
+- **THEN** they are navigated to `/entries`, and the category filter that
+  was active before is applied again (see "Returning to the entry ledger
+  restores the last-applied filters")
+

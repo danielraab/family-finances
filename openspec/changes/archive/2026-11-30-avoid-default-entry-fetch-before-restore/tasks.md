@@ -36,7 +36,7 @@
 - [x] 5.1 From `frontend/`, run `pnpm lint`.
 - [x] 5.2 From `frontend/`, run `pnpm exec tsc --noEmit`.
 - [x] 5.3 From `frontend/`, run `pnpm build`.
-- [ ] 5.4 Browser-check or instrument network calls: with
+- [x] 5.4 Browser-check or instrument network calls: with
       `ff:entries-last-filters` set to a non-bare value, navigating from another
       route to bare `/entries` issues no default-filter `GET /api/entries` and
       then issues one request with the restored query.

@@ -9,9 +9,7 @@ filterable/searchable/sortable/cursor-paginated listing. See
 `accounts` for the accounts entries belong to, `entry-categories`
 for the category tree, `entry-tags` for per-user tags, and
 `web-client-entries` for the client surface.
-
 ## Requirements
-
 ### Requirement: An entry belongs to exactly one account and records who created it
 
 Every entry SHALL carry a required `account_id`, and a required, immutable
@@ -830,18 +828,26 @@ entry.
 `GET /api/entries` (no `sort`, `dir`, `after`, or `limit` — this is an
 aggregate, not a page), scoped the same way to the caller's own,
 non-deleted accounts' non-deleted entries. It SHALL always additionally
-restrict to entries whose `kind` is `transaction` or `self_transfer` —
-excluding `balance_adjustment`, since an absolute reading is not a
-categorized delta and including it in a sum would misrepresent the total.
-A `self_transfer` in scope of both its accounts contributes to the sum
-twice, once per account, mirroring how `GET /api/entries` lists it twice
-in the same circumstance. The response SHALL be `{ sums, count }`, where
-`sums` is a list of `{ currency, amount }` — one entry per distinct
-currency (from the currency of each matching entry's account) present
-among the matching entries, each `amount` being the sum of those entries'
-`amount` values — and `count` is the total number of matching entries
-across every currency. An empty result SHALL return `{ sums: [], count: 0
-}`, not an error.
+restrict to entries whose `kind` is `transaction`, regardless of whether
+`kind` could otherwise be requested — a `balance_adjustment` is an
+absolute reading, not a categorized delta, and including it in a sum would
+misrepresent the total. The response SHALL be `{ sums, income, outcome,
+count }`, where `sums` is a list of `{ currency, amount }` — one entry per
+distinct currency (from the currency of each matching entry's account)
+present among the matching entries, each `amount` being the sum of those
+entries' `amount` values — and `count` is the total number of matching
+entries across every currency. `income` and `outcome` SHALL each be lists
+of `{ currency, amount }` in the same one-entry-per-present-currency shape
+as `sums`: within each currency, `income`'s `amount` SHALL be the sum of
+the matching entries' positive `amount` values, and `outcome`'s `amount`
+SHALL be the sum of the absolute value of the matching entries' negative
+`amount` values — the same split `GET /api/entries/flow-summary` already
+computes per bucket, applied here as one total per currency for the whole
+filtered result. A currency present in `sums` SHALL always also appear in
+`income` and/or `outcome` (whichever is non-zero for that currency); a
+currency with no matching entries at all SHALL appear in none of the
+three. An empty result SHALL return `{ sums: [], income: [], outcome: [],
+count: 0 }`, not an error.
 
 #### Scenario: Summing entries in a single currency
 
@@ -862,13 +868,15 @@ across every currency. An empty result SHALL return `{ sums: [], count: 0
 
 - **WHEN** `GET /api/entries/summary?category_id={id}` is called and some
   entries matching every other filter are `balance_adjustment` entries
-- **THEN** those entries are excluded from both `sums` and `count`
+- **THEN** those entries are excluded from `sums`, `income`, `outcome`, and
+  `count`
 
 #### Scenario: No matching entries
 
 - **WHEN** `GET /api/entries/summary` is called with filters that match no
   entries
-- **THEN** the response is `{ sums: [], count: 0 }`
+- **THEN** the response is `{ sums: [], income: [], outcome: [], count: 0
+  }`
 
 #### Scenario: Exact category mode narrows the sum the same way it narrows the list
 
@@ -877,13 +885,27 @@ across every currency. An empty result SHALL return `{ sums: [], count: 0
 - **THEN** entries carrying a descendant category of `{parent}` are
   excluded from the sum, matching `GET /api/entries` with the same filters
 
-#### Scenario: A self-transfer between two same-currency accounts nets to zero
+#### Scenario: A currency's income and outcome split by sign
 
-- **WHEN** `GET /api/entries/summary` (no `account_id` filter) is called
-  by a caller who can see both accounts of a `self_transfer` entry, and
-  those accounts share a currency
-- **THEN** that entry's two contributions to `sums` (one per account) sum
-  to zero for that currency
+- **WHEN** matching entries in one currency include both a positive-amount
+  transaction and a negative-amount transaction
+- **THEN** that currency's `income` entry equals the sum of the positive
+  amounts, and its `outcome` entry equals the sum of the absolute values
+  of the negative amounts
+
+#### Scenario: A self-transfer's two legs contribute to both income and outcome
+
+- **WHEN** a self-transfer entry's sending and receiving accounts are both
+  within the requested scope, so it is counted once per account (its
+  outgoing, negative leg and its incoming, positive leg)
+- **THEN** its outgoing leg is included in that currency's `outcome` and
+  its incoming leg is included in that currency's `income`, even though
+  the two legs cancel out in `sums`
+
+#### Scenario: A currency with only income has no outcome entry
+
+- **WHEN** every matching entry in a currency has a positive `amount`
+- **THEN** that currency appears in `income` but not in `outcome`
 
 ### Requirement: Account balance is always computed live
 
@@ -1210,3 +1232,148 @@ balance computation.
 - **WHEN** an entry has been deleted
 - **THEN** it does not appear in `GET /api/entries` and no longer
   contributes to `GET /api/accounts/{id}/balance`
+
+### Requirement: An existing transaction can be converted into a self-transfer
+
+`POST /api/entries/{id}/self-transfer` SHALL convert an existing `kind:
+transaction` entry into a new `kind: self_transfer` entry, atomically: the
+original entry SHALL be soft-deleted and a new entry SHALL be created,
+both within a single database transaction, with the balance-adjustment
+chain recomputed for every account touched (the original entry's account,
+and the newly chosen counterparty account). The response SHALL be `201`
+with the newly created `self_transfer` entry; the original entry's `id`
+SHALL NOT be reused.
+
+The request SHALL specify the counterparty account and which role the
+original entry's account plays in the resulting transfer — sender
+(`account_id`, unchanged from the original entry) or receiver
+(`to_account_id`) — never inferred from the original entry's `amount`
+sign. `category_id` SHALL carry over unchanged from the original entry.
+`recurring_transaction_id` SHALL carry over unchanged when the original
+account keeps the sender role, and SHALL be dropped (null on the new
+entry) when the original account becomes the receiver — a recurring
+transaction link is only ever valid against `account_id`, never
+`to_account_id`. `counterparty` and `location` SHALL NOT carry over — a
+`self_transfer` rejects both, the same as it does on ordinary creation.
+
+Authorization SHALL be `404` when the caller holds no permission at all on
+the original entry's account (the same "behaves as not found" rule
+`GET`/`PATCH /api/entries/{id}` already apply), and otherwise SHALL apply
+exactly the same rule `POST /api/entries` with `kind: self_transfer`
+already applies to its `account_id`/`to_account_id` pair: `append`+
+permission and non-disabled state required on both the original entry's
+account and the newly chosen counterparty account (`400` for insufficient
+permission, `422` for a disabled account), and both accounts SHALL share
+the same `currency` (`400` otherwise).
+
+Converting an entry whose `kind` is not `transaction` (already
+`balance_adjustment` or `self_transfer`) SHALL be rejected (`400`) and
+SHALL make no change.
+
+#### Scenario: Converting a transaction with append+ on both accounts
+
+- **WHEN** a caller with `append`+ permission on both a `kind: transaction`
+  entry's own account and a chosen, same-currency counterparty account
+  calls `POST /api/entries/{id}/self-transfer` naming that counterparty
+  and a sender/receiver role
+- **THEN** the response is `201` with a new `kind: self_transfer` entry, a
+  different `id` from the original, and the original entry is
+  soft-deleted (no longer returned by `GET /api/entries/{id}`)
+
+#### Scenario: The new entry's balance-adjustment chain reflects both accounts
+
+- **WHEN** a conversion succeeds
+- **THEN** both the original entry's account and the newly chosen
+  counterparty account's live balances reflect the new self-transfer entry
+  exactly as if it had been created directly via `POST /api/entries`
+
+#### Scenario: Converting keeps the category
+
+- **WHEN** a `kind: transaction` entry with a non-null `category_id` is
+  converted
+- **THEN** the resulting `self_transfer` entry has the same `category_id`
+
+#### Scenario: Converting keeps the recurring-transaction link when the original account stays the sender
+
+- **WHEN** a `kind: transaction` entry with a non-null
+  `recurring_transaction_id` is converted, choosing the original account
+  as the sender (`account_id`)
+- **THEN** the resulting `self_transfer` entry has the same
+  `recurring_transaction_id`
+
+#### Scenario: Converting drops the recurring-transaction link when the original account becomes the receiver
+
+- **WHEN** a `kind: transaction` entry with a non-null
+  `recurring_transaction_id` is converted, choosing the original account
+  as the receiver (`to_account_id`)
+- **THEN** the resulting `self_transfer` entry has a null
+  `recurring_transaction_id`
+
+#### Scenario: Converting drops counterparty and location
+
+- **WHEN** a `kind: transaction` entry with a non-empty `counterparty` and
+  `location` is converted
+- **THEN** the resulting `self_transfer` entry has neither field set
+
+#### Scenario: Converting without permission on the chosen counterparty account is rejected
+
+- **WHEN** a caller with `append`+ permission on the entry's own account
+  but no permission at all on the chosen counterparty account calls
+  `POST /api/entries/{id}/self-transfer`
+- **THEN** the request is rejected (`400`), and neither the original entry
+  nor any new entry is changed or created
+
+#### Scenario: Converting to a disabled counterparty account is rejected
+
+- **WHEN** a caller calls `POST /api/entries/{id}/self-transfer` naming a
+  disabled counterparty account
+- **THEN** the request is rejected (`422`), and neither the original entry
+  nor any new entry is changed or created
+
+#### Scenario: Converting across different currencies is rejected
+
+- **WHEN** a caller calls `POST /api/entries/{id}/self-transfer` naming a
+  counterparty account whose `currency` differs from the entry's own
+  account
+- **THEN** the request is rejected (`400`), and neither the original entry
+  nor any new entry is changed or created
+
+#### Scenario: Converting an entry the caller cannot see at all is not found
+
+- **WHEN** a caller with no permission at all on a `kind: transaction`
+  entry's account calls `POST /api/entries/{id}/self-transfer`
+- **THEN** the response is `404`
+
+#### Scenario: Converting an already-converted or non-transaction entry is rejected
+
+- **WHEN** a caller calls `POST /api/entries/{id}/self-transfer` naming an
+  entry whose `kind` is `balance_adjustment` or already `self_transfer`
+- **THEN** the request is rejected (`400`) and no change is made
+
+### Requirement: Entry responses expose the balance after the entry
+
+Every Entry response SHALL include `after_balance`, the represented account's
+running balance immediately after that entry occurrence is applied. Entries
+sharing a booking timestamp SHALL be applied in their stable ledger order.
+
+For the receiving occurrence of a self-transfer, `after_balance` SHALL describe
+the receiving account identified by that occurrence's `account_id` and include
+the occurrence's account-facing (negated) amount.
+
+#### Scenario: Transaction reports its resulting balance
+
+- **WHEN** an account has a balance of 100 before a transaction of -25
+- **THEN** that Entry response has an `after_balance` of 75
+
+#### Scenario: Filtered listing still uses the complete ledger
+
+- **WHEN** an Entry is returned by a filtered or paginated listing
+- **THEN** its `after_balance` includes every earlier account entry whether or
+  not those entries matched the listing filter or page
+
+#### Scenario: Receiving transfer occurrence uses its account perspective
+
+- **WHEN** a self-transfer's receiving occurrence is returned
+- **THEN** its `after_balance` is the receiving account balance after applying
+  that occurrence's amount
+

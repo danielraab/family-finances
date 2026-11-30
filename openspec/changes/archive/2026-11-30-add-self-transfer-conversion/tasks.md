@@ -116,7 +116,7 @@
 - [x] 6.2 `cd frontend && pnpm lint && pnpm exec tsc && pnpm build`. All
       three pass clean; `pnpm generate-routes` was needed once to pick up
       the new route file before `tsc` stopped complaining about it.
-- [ ] 6.3 Manually exercise the golden path in a browser: convert a
+- [x] 6.3 Manually exercise the golden path in a browser: convert a
       transaction with a category and a recurring-transaction link,
       choosing the entry's own account as sender — confirm the link
       survives; repeat choosing receiver — confirm the link is dropped;

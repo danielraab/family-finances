@@ -7,9 +7,7 @@ The authenticated `/reports` page: optionally filter by a category
 range — any combination, or none — then explicitly generate a report
 showing the matching transaction entries and their sum per currency,
 without ever fetching automatically as filters change.
-
 ## Requirements
-
 ### Requirement: Reports link in the sidebar
 
 The `Sidebar` navigation SHALL contain a "Reports" item, visible to an
@@ -238,27 +236,24 @@ again.
 Once generated, `/reports` SHALL display the matching entries (as
 transaction entries — `balance_adjustment` entries are never included) via
 the same cursor-based infinite scroll behavior as `/entries`, and SHALL
-display the sum for each currency present among the results, from
-`GET /api/entries/summary`'s response. When the generated report matches
-no entries, the page SHALL show text indicating that, distinct from the
-pre-generation empty state.
-
-Each result row's entry title SHALL open that entry's read-only summary
-modal (per `web-client-entries`) when activated, rather than being
-inert text.
+display, for each currency present among the results, its net sum plus its
+Income and Outcome totals, from `GET /api/entries/summary`'s response.
+When the generated report matches no entries, the page SHALL show text
+indicating that, distinct from the pre-generation empty state.
 
 #### Scenario: A single-currency report shows one sum
 
 - **WHEN** a generated report's matching entries all belong to
   same-currency accounts
-- **THEN** exactly one sum is displayed, in that currency
+- **THEN** exactly one currency's net sum, Income, and Outcome are
+  displayed, in that currency
 
 #### Scenario: A multi-currency report shows a sum per currency
 
 - **WHEN** a generated report's matching entries belong to accounts of two
   different currencies
-- **THEN** a separate sum is displayed for each currency, never a single
-  combined figure
+- **THEN** a separate net sum, Income, and Outcome are displayed for each
+  currency, never combined into a single figure
 
 #### Scenario: A generated report with no matches
 
@@ -266,12 +261,6 @@ inert text.
 - **THEN** the page shows text indicating no entries match the report's
   filters, distinct from the pre-generation prompt shown before "Generate
   report" has ever been activated
-
-#### Scenario: A result row's title opens the entry summary
-
-- **WHEN** the visitor activates an entry's title in the results table
-- **THEN** that entry's read-only summary modal opens and the report's
-  results are not navigated away from
 
 ### Requirement: A linked entry shows the same recurring-transaction badge in report results
 
@@ -339,3 +328,53 @@ in the report's results table already opens.
   Upcoming block row
 - **THEN** that recurring transaction's read-only summary modal opens,
   with no navigation away from the report
+
+### Requirement: The report result table is sortable by date or amount
+
+`/reports`' results table SHALL offer clickable Date and Amount column
+headers that sort the displayed entries via `GET /api/entries`'s `sort`
+and `dir` parameters, matching `/entries`' identical column-header sort
+control. Activating a column header not currently sorted SHALL sort by
+that column, descending; activating the currently-sorted column again
+SHALL reverse its direction. The active sort column and direction SHALL
+be reflected in the URL and SHALL survive a reload. Sorting SHALL take
+effect immediately once a report has been generated — it SHALL NOT
+require "Generate report" to be activated again, and SHALL NOT trigger
+the "results are stale" hint described in "A report is only generated on
+explicit action," since it reorders the same generated result set rather
+than changing which entries are included or their sum.
+
+#### Scenario: Sorting by date, descending by default
+
+- **WHEN** an authenticated visitor generates a report with no explicit
+  sort selected
+- **THEN** results are ordered by `booking_timestamp`, newest first, and
+  the Date column header shows the active-sort indicator
+
+#### Scenario: Activating the Amount column sorts by amount
+
+- **WHEN** an authenticated visitor activates the Amount column header on
+  a generated report
+- **THEN** the results re-order by `amount`, descending, without
+  requiring "Generate report" to be activated again
+
+#### Scenario: Activating the same column again reverses direction
+
+- **WHEN** an authenticated visitor activates a column header that is
+  already the active sort
+- **THEN** the results re-order in the opposite direction
+
+#### Scenario: Sorting does not trigger the stale-results hint
+
+- **WHEN** an authenticated visitor activates a column header on an
+  already-generated report
+- **THEN** the results re-order in place and no "results are stale" hint
+  is shown
+
+#### Scenario: The sort selection survives a reload
+
+- **WHEN** an authenticated visitor sorts a generated report by amount and
+  then reloads the page
+- **THEN** the same sort column and direction are shown in the URL and
+  applied when a report is next generated
+

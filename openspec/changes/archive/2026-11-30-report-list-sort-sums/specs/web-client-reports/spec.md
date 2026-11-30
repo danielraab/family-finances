@@ -31,6 +31,8 @@ indicating that, distinct from the pre-generation empty state.
   filters, distinct from the pre-generation prompt shown before "Generate
   report" has ever been activated
 
+## ADDED Requirements
+
 ### Requirement: The report result table is sortable by date or amount
 
 `/reports`' results table SHALL offer clickable Date and Amount column

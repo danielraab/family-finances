@@ -258,3 +258,69 @@ proxied to the Go backend by the Vite dev server.
 - **THEN** the Vite dev server forwards the request to the Go backend and the
   response reaches the client without CORS configuration
 
+### Requirement: Login route offers passkey sign-in
+
+When the browser exposes WebAuthn (`window.PublicKeyCredential` exists), `/login`
+SHALL render a "Sign in with a passkey" button above the email form, with the
+OIDC control if one exists, and an "or" divider before the email form. It SHALL
+have no email field of its own. Activating it SHALL call
+`POST /api/auth/passkeys/login/start`, open the browser's passkey prompt with
+the returned options, and send the result to `.../login/finish`. Strings SHALL
+exist in `en` and `de`.
+
+#### Scenario: Successful passkey sign-in
+
+- **WHEN** the visitor activates "Sign in with a passkey", picks a passkey and
+  the finish call returns `200`
+- **THEN** the shared auth state becomes authenticated and the client
+  navigates to the same destination as an already-authenticated visitor
+  opening `/login`
+
+#### Scenario: Browser without WebAuthn
+
+- **WHEN** `/login` renders in a browser without `window.PublicKeyCredential`
+- **THEN** no passkey button is shown and the rest of the view is unchanged
+
+#### Scenario: Visitor cancels the prompt
+
+- **WHEN** the visitor dismisses the browser's passkey prompt
+- **THEN** no error message is shown and the view returns to its idle state
+
+#### Scenario: Passkey rejected by the server
+
+- **WHEN** login finish responds `401` or `403`
+- **THEN** the view shows a "passkey sign-in failed — try another method"
+  message and the email form remains usable
+
+#### Scenario: Email form still works alongside
+
+- **WHEN** the passkey button is shown
+- **THEN** the email form and its behaviour are unchanged
+
+### Requirement: Login view explains rate limiting
+
+When a sign-in request from `/login` (`POST /api/auth/email/start`, or the
+passkey sign-in calls) receives `429`, the view SHALL keep the form intact and show a non-blocking
+"too many attempts — please wait a moment and try again" message, distinct
+from the generic "please try again" failure message. Strings SHALL exist in
+both the `en` and `de` locale files.
+
+#### Scenario: Email start is throttled
+
+- **WHEN** the visitor submits an address and the backend responds `429`
+- **THEN** the form stays visible with the "too many attempts" message and no
+  confirmation panel is shown
+
+#### Scenario: Generic failure keeps its own message
+
+- **WHEN** the request fails with a network error or `5xx`
+- **THEN** the existing "please try again" message is shown, not the
+  rate-limit message
+
+#### Scenario: Passkey sign-in is throttled
+
+- **WHEN** the visitor activates "Sign in with a passkey" and login start or
+  finish responds `429`
+- **THEN** the view shows the same "too many attempts" message and no browser
+  passkey prompt is left open
+

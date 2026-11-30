@@ -14,4 +14,4 @@
 ## 3. Verification
 
 - [x] 3.1 Run contract drift checks.
-- [ ] 3.2 Capture the updated entry summary in a runnable browser environment.
+- [x] 3.2 Capture the updated entry summary in a runnable browser environment.

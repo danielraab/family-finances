@@ -142,18 +142,14 @@ documentation SHALL describe starting the database via compose before running
 `internal/storage/postgres` tests SHALL exercise a real PostgreSQL database
 addressed by `DATABASE_URL`. When `DATABASE_URL` is unset, those tests SHALL
 skip (not fail) so that `go test ./...` passes on a bare checkout. CI SHALL
-provide a `postgres` service container and set `DATABASE_URL` for the backend
-job so the integration tests execute on every push and pull request.
+provide a `postgres` service container and set `DATABASE_URL` so the integration
+tests execute on every pull request and every push to `master`.
 
 #### Scenario: Bare checkout test run
-
 - **WHEN** `go test ./...` runs in `backend/` with `DATABASE_URL` unset
-- **THEN** the suite passes and the Postgres integration tests report as
-  skipped
+- **THEN** the suite passes and the Postgres integration tests report as skipped
 
 #### Scenario: CI runs the integration tests
-
-- **WHEN** the CI backend job runs
-- **THEN** a `postgres` service container is available, `DATABASE_URL` points
-  at it, and the `internal/storage/postgres` tests execute rather than skip
+- **WHEN** CI runs for a pull request or a push to `master`
+- **THEN** a `postgres` service container is available, `DATABASE_URL` points at it, and the integration tests execute rather than skip
 

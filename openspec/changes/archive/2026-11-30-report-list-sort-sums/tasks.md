@@ -89,7 +89,7 @@ schema (unchanged `{ sums, count }` shape) so that endpoint is unaffected
 - [x] 7.2 `cd frontend && pnpm lint && pnpm exec tsc && pnpm build` — all
       clean; `node scripts/i18n-coverage.mjs` confirms `de` still at
       100.0% (747/747 keys).
-- [ ] 7.3 Drive `/reports` in Chromium against a stubbed `/api`: generate a
+- [x] 7.3 Drive `/reports` in Chromium against a stubbed `/api`: generate a
       report, click the Date header (flips direction), click Amount
       (switches column, resets to desc, click again flips), confirm no
       "results are stale" hint appears from sorting alone and a real
