@@ -12,6 +12,9 @@ Architecture below).
 - **`cd` into `backend/` or `frontend/` before running any language tooling.**
   Commands run from the repo root will not work.
 - Each package has its own `AGENTS.md` — read it before changing code there.
+- **Frontend changes always use the `frontend-design` skill**
+  (`frontend-design:frontend-design` plugin). Load it before changing
+  anything under `frontend/`.
 - `backend/` uses **Go modules**. `frontend/` uses **pnpm** exclusively — never
   `npm` or `yarn`, and never commit a `package-lock.json`.
 
