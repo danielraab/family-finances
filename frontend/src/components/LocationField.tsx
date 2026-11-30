@@ -30,7 +30,7 @@ export function LocationField({
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
 
-  function useGps() {
+  function handleUseGps() {
     setGpsError(null);
     if (!navigator.geolocation) {
       setGpsError(t("entries.form.locationGpsUnsupported"));
@@ -78,7 +78,7 @@ export function LocationField({
         </div>
         <button
           type="button"
-          onClick={useGps}
+          onClick={handleUseGps}
           disabled={gpsLoading}
           aria-label={t("entries.form.locationUseGps")}
           title={t("entries.form.locationUseGps")}
