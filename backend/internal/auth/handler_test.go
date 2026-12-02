@@ -357,11 +357,78 @@ func TestHandlerOIDCFlow(t *testing.T) {
 	loc := start.Header().Get("Location")
 	state := loc[strings.Index(loc, "state=")+len("state="):]
 
+	c := oidcStateCookie(t, start)
+	if c.Value != state || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/api/auth/oidc/" || c.MaxAge <= 0 {
+		t.Fatalf("state cookie = %+v, want value=state, HttpOnly, Lax, Path=/api/auth/oidc/, MaxAge>0", c)
+	}
+
 	cb := httptest.NewRequest("GET", "/api/auth/oidc/callback?state="+state+"&code=abc", nil)
 	cb.Header.Set("Accept", "application/json")
+	cb.AddCookie(&http.Cookie{Name: auth.OIDCStateCookieName, Value: state})
 	rec := hr.do(t, cb, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("callback status = %d, want 200; body %s", rec.Code, rec.Body.String())
+	}
+	if c := oidcStateCookie(t, rec); c.MaxAge >= 0 {
+		t.Fatalf("callback did not clear the state cookie: %+v", c)
+	}
+}
+
+// oidcStateCookie returns the ff_oidc_state Set-Cookie on rec, failing if absent.
+func oidcStateCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == auth.OIDCStateCookieName {
+			return c
+		}
+	}
+	t.Fatalf("no %s cookie set; headers %v", auth.OIDCStateCookieName, rec.Header())
+	return nil
+}
+
+func TestHandlerOIDCCallbackRequiresStateCookie(t *testing.T) {
+	cases := []struct {
+		name   string
+		cookie string // "" = no cookie
+	}{
+		{name: "missing cookie"},
+		{name: "mismatched cookie", cookie: "someone-elses-state"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			oidc := &stubOIDC{claims: auth.OIDCClaims{Issuer: "https://idp.example", Subject: "s-csrf", Email: "attacker@example.com", EmailVerified: true}}
+			hr := newHarness(t, withOIDC(oidc))
+			victim, _ := signInEmail(t, hr.svc, hr.mailer, "victim@example.com")
+
+			// The attacker starts the flow in their own browser…
+			start := hr.do(t, httptest.NewRequest("GET", "/api/auth/oidc/start", nil), nil)
+			loc := start.Header().Get("Location")
+			state := loc[strings.Index(loc, "state=")+len("state="):]
+
+			// …and the victim's browser opens the callback.
+			cb := httptest.NewRequest("GET", "/api/auth/oidc/callback?state="+state+"&code=abc", nil)
+			if tc.cookie != "" {
+				cb.AddCookie(&http.Cookie{Name: auth.OIDCStateCookieName, Value: tc.cookie})
+			}
+			rec := hr.do(t, cb, &victim)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
+			}
+			if c := oidcStateCookie(t, rec); c.MaxAge >= 0 {
+				t.Fatalf("rejected callback did not clear the state cookie: %+v", c)
+			}
+			if _, err := hr.store.IdentityByProviderSubject(context.Background(), "https://idp.example", "s-csrf"); err == nil {
+				t.Fatal("identity was created or attached despite the missing/mismatched state cookie")
+			}
+
+			// The stored state was not consumed: the real browser can still finish.
+			ok := httptest.NewRequest("GET", "/api/auth/oidc/callback?state="+state+"&code=abc", nil)
+			ok.Header.Set("Accept", "application/json")
+			ok.AddCookie(&http.Cookie{Name: auth.OIDCStateCookieName, Value: state})
+			if rec := hr.do(t, ok, nil); rec.Code != http.StatusOK {
+				t.Fatalf("legit callback after rejected one: status = %d, want 200; body %s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 

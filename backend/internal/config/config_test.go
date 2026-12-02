@@ -330,3 +330,81 @@ func TestLoadInvalidLogRejected(t *testing.T) {
 		})
 	}
 }
+
+func clearCSPEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"CSP_MODE", "CSP_SCRIPT_SRC_EXTRA", "CSP_CONNECT_SRC_EXTRA", "CSP_IMG_SRC_EXTRA", "CSP_STYLE_SRC_EXTRA", "CSP_FRAME_SRC_EXTRA"} {
+		t.Setenv(k, "")
+	}
+}
+
+func TestLoadCSPDefaults(t *testing.T) {
+	clearCSPEnv(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CSP.Mode != config.CSPEnforce {
+		t.Errorf("CSP.Mode = %q, want enforce", cfg.CSP.Mode)
+	}
+	if len(cfg.CSP.ScriptSrcExtra)+len(cfg.CSP.ConnectSrcExtra)+len(cfg.CSP.ImgSrcExtra)+
+		len(cfg.CSP.StyleSrcExtra)+len(cfg.CSP.FrameSrcExtra) != 0 {
+		t.Errorf("CSP extras = %+v, want all empty", cfg.CSP)
+	}
+}
+
+func TestLoadCSPModesAndExtras(t *testing.T) {
+	clearCSPEnv(t)
+	t.Setenv("CSP_MODE", "Report-Only")
+	t.Setenv("CSP_SCRIPT_SRC_EXTRA", "https://a.example  https://b.example")
+	t.Setenv("CSP_CONNECT_SRC_EXTRA", "https://a.example")
+	t.Setenv("CSP_IMG_SRC_EXTRA", "https://img.example")
+	t.Setenv("CSP_STYLE_SRC_EXTRA", "https://css.example")
+	t.Setenv("CSP_FRAME_SRC_EXTRA", "https://consent.example")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CSP.Mode != config.CSPReportOnly {
+		t.Errorf("CSP.Mode = %q, want report-only", cfg.CSP.Mode)
+	}
+	if got := cfg.CSP.ScriptSrcExtra; len(got) != 2 || got[0] != "https://a.example" || got[1] != "https://b.example" {
+		t.Errorf("ScriptSrcExtra = %v", got)
+	}
+	if got := cfg.CSP.ConnectSrcExtra; len(got) != 1 || got[0] != "https://a.example" {
+		t.Errorf("ConnectSrcExtra = %v", got)
+	}
+	if got := cfg.CSP.ImgSrcExtra; len(got) != 1 || got[0] != "https://img.example" {
+		t.Errorf("ImgSrcExtra = %v", got)
+	}
+	if got := cfg.CSP.StyleSrcExtra; len(got) != 1 || got[0] != "https://css.example" {
+		t.Errorf("StyleSrcExtra = %v", got)
+	}
+	if got := cfg.CSP.FrameSrcExtra; len(got) != 1 || got[0] != "https://consent.example" {
+		t.Errorf("FrameSrcExtra = %v", got)
+	}
+
+	t.Setenv("CSP_MODE", "off")
+	if cfg, err := config.Load(); err != nil || cfg.CSP.Mode != config.CSPOff {
+		t.Errorf("CSP_MODE=off: mode %q err %v", cfg.CSP.Mode, err)
+	}
+}
+
+func TestLoadCSPRejectsBadValues(t *testing.T) {
+	cases := map[string]string{
+		"CSP_MODE":              "permissive",
+		"CSP_SCRIPT_SRC_EXTRA":  "https://a.example; script-src *",
+		"CSP_CONNECT_SRC_EXTRA": "https://a.example,https://b.example",
+		"CSP_IMG_SRC_EXTRA":     "https://a.example;",
+	}
+	for key, val := range cases {
+		t.Run(key, func(t *testing.T) {
+			clearCSPEnv(t)
+			t.Setenv(key, val)
+			if _, err := config.Load(); err == nil {
+				t.Fatalf("Load() succeeded with %s=%q, want error", key, val)
+			}
+		})
+	}
+}

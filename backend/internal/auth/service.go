@@ -264,24 +264,39 @@ func (s *Service) OIDCLogin() (label string, ok bool) {
 	return s.p.OIDCLabel, true
 }
 
-// StartOIDC creates per-attempt state and returns the provider authorization
-// URL to redirect the browser to. returnTo is a post-login in-app path,
-// validated later by the handler.
+// StartOIDC creates per-attempt state for an anonymous start (no link
+// intent) and returns the provider authorization URL to redirect the browser
+// to. returnTo is a post-login in-app path, validated later by the handler.
 func (s *Service) StartOIDC(ctx context.Context, returnTo string) (string, error) {
+	start, err := s.BeginOIDC(ctx, returnTo, "")
+	return start.RedirectURL, err
+}
+
+// OIDCStart is the result of BeginOIDC: where to send the browser, and the
+// issued state the handler binds to that browser with a cookie.
+type OIDCStart struct {
+	RedirectURL string
+	State       string
+}
+
+// BeginOIDC starts an authorization-code flow, recording linkUserID — the
+// user authenticated on the start request, or "" — as the only user the
+// resulting identity may be attached to (see OIDCState.LinkUserID).
+func (s *Service) BeginOIDC(ctx context.Context, returnTo, linkUserID string) (OIDCStart, error) {
 	if s.oidc == nil {
-		return "", ErrOIDCNotConfigured
+		return OIDCStart{}, ErrOIDCNotConfigured
 	}
 	state, err := randString()
 	if err != nil {
-		return "", err
+		return OIDCStart{}, err
 	}
 	nonce, err := randString()
 	if err != nil {
-		return "", err
+		return OIDCStart{}, err
 	}
 	verifier, err := randString()
 	if err != nil {
-		return "", err
+		return OIDCStart{}, err
 	}
 
 	st := OIDCState{
@@ -290,12 +305,13 @@ func (s *Service) StartOIDC(ctx context.Context, returnTo string) (string, error
 		PKCEVerifier: verifier,
 		Provider:     s.p.OIDCIssuer,
 		ReturnTo:     returnTo,
+		LinkUserID:   linkUserID,
 		ExpiresAt:    s.now().Add(oidcStateTTL),
 	}
 	if err := s.store.CreateOIDCState(ctx, st); err != nil {
-		return "", err
+		return OIDCStart{}, err
 	}
-	return s.oidc.AuthCodeURL(state, nonce, verifier), nil
+	return OIDCStart{RedirectURL: s.oidc.AuthCodeURL(state, nonce, verifier), State: state}, nil
 }
 
 // CompleteOIDC finishes the authorization-code flow: it validates state,
@@ -323,13 +339,21 @@ func (s *Service) CompleteOIDC(ctx context.Context, state, code, currentUserID s
 		return User{}, "", "", ErrTokenInvalid
 	}
 
+	// Only the user who started the flow may link: a session that shows up
+	// only on the callback (e.g. a victim lured to an attacker's callback
+	// URL) is ignored, and the identity resolves as an anonymous sign-in.
+	linkUserID := ""
+	if st.LinkUserID != "" && st.LinkUserID == currentUserID {
+		linkUserID = currentUserID
+	}
+
 	user, err := s.resolveIdentity(ctx, identityInput{
 		kind:          IdentityOIDC,
 		email:         NormalizeEmail(claims.Email),
 		emailVerified: claims.EmailVerified,
 		provider:      claims.Issuer,
 		subject:       claims.Subject,
-		currentUserID: currentUserID,
+		currentUserID: linkUserID,
 		allowCreate:   true,
 	})
 	if err != nil {

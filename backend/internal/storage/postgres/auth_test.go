@@ -212,6 +212,34 @@ func TestPGOIDCState(t *testing.T) {
 	}
 }
 
+func TestPGOIDCStateLinkUserRoundTrip(t *testing.T) {
+	store, _ := newAuthStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	u, _, err := store.CreateUserWithIdentity(ctx, auth.NewUser{Email: "linker@example.com"}, emailIdentity("linker@example.com"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := auth.OIDCState{State: "state-link", Nonce: "n", PKCEVerifier: "v", Provider: "p", LinkUserID: u.ID, ExpiresAt: now.Add(10 * time.Minute)}
+	if err := store.CreateOIDCState(ctx, linked); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.ConsumeOIDCState(ctx, "state-link", now)
+	if err != nil || got.LinkUserID != u.ID {
+		t.Fatalf("ConsumeOIDCState = %+v err %v, want LinkUserID %q", got, err, u.ID)
+	}
+
+	anon := auth.OIDCState{State: "state-anon", Nonce: "n", PKCEVerifier: "v", Provider: "p", ExpiresAt: now.Add(10 * time.Minute)}
+	if err := store.CreateOIDCState(ctx, anon); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.ConsumeOIDCState(ctx, "state-anon", now)
+	if err != nil || got.LinkUserID != "" {
+		t.Fatalf("anonymous ConsumeOIDCState = %+v err %v, want empty LinkUserID", got, err)
+	}
+}
+
 func TestPGBootstrapAdminRace(t *testing.T) {
 	store, _ := newAuthStore(t)
 	ctx := context.Background()

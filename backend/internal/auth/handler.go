@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
 	"math"
@@ -136,15 +137,18 @@ func (h *Handler) emailCallback(w http.ResponseWriter, r *http.Request) {
 // --- OIDC -------------------------------------------------------------
 
 func (h *Handler) oidcStart(w http.ResponseWriter, r *http.Request) {
-	redirectURL, err := h.svc.StartOIDC(r.Context(), safeRelativePath(r.URL.Query().Get("redirect_to")))
+	start, err := h.svc.BeginOIDC(r.Context(), safeRelativePath(r.URL.Query().Get("redirect_to")), currentUserID(r))
 	if err != nil {
 		h.renderError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, redirectURL, http.StatusFound)
+	h.setOIDCStateCookie(w, start.State)
+	http.Redirect(w, r, start.RedirectURL, http.StatusFound)
 }
 
 func (h *Handler) oidcCallback(w http.ResponseWriter, r *http.Request) {
+	// The state cookie is single-use whatever the outcome.
+	h.clearOIDCStateCookie(w)
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
 		h.renderError(w, r, ErrTokenInvalid)
@@ -152,6 +156,15 @@ func (h *Handler) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	state, code := q.Get("state"), q.Get("code")
 	if state == "" || code == "" {
+		h.renderError(w, r, ErrTokenInvalid)
+		return
+	}
+	// Double-submit check: the callback must arrive in the browser that
+	// started the flow. Without it, an attacker could hand their own
+	// callback URL to a signed-in victim (login CSRF). Checked before the
+	// stored state is consumed, so a forged request burns nothing.
+	if c, err := r.Cookie(OIDCStateCookieName); err != nil ||
+		subtle.ConstantTimeCompare([]byte(c.Value), []byte(state)) != 1 {
 		h.renderError(w, r, ErrTokenInvalid)
 		return
 	}
@@ -583,6 +596,36 @@ func (h *Handler) setSessionCookie(w http.ResponseWriter, session string) {
 		Name:     CookieName,
 		Value:    session,
 		Path:     "/",
+		HttpOnly: true,
+		Secure:   h.cookieSecure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// oidcStatePath scopes the OIDC state cookie to the two OIDC routes.
+const oidcStatePath = "/api/auth/oidc/"
+
+// setOIDCStateCookie binds an OIDC flow's state to this browser. SameSite=Lax
+// (not Strict) because the provider's redirect back is a cross-site top-level
+// navigation.
+func (h *Handler) setOIDCStateCookie(w http.ResponseWriter, state string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     OIDCStateCookieName,
+		Value:    state,
+		Path:     oidcStatePath,
+		MaxAge:   int(oidcStateTTL / time.Second),
+		HttpOnly: true,
+		Secure:   h.cookieSecure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *Handler) clearOIDCStateCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     OIDCStateCookieName,
+		Value:    "",
+		Path:     oidcStatePath,
+		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   h.cookieSecure,
 		SameSite: http.SameSiteLaxMode,

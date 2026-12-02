@@ -3,6 +3,7 @@ package mailer
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"strings"
 	"sync"
@@ -166,5 +167,34 @@ func TestSendInviteOverSMTP(t *testing.T) {
 	}
 	if !strings.Contains(data, link) {
 		t.Errorf("acceptance link missing:\n%s", data)
+	}
+}
+
+// The capture server never advertises STARTTLS — exactly what a downgrading
+// network attacker would make a real relay look like. In starttls mode the
+// mailer must refuse before any envelope or message data is sent.
+func TestStartTLSNotOfferedFailsClosed(t *testing.T) {
+	cap := startCapture(t)
+	host, port := cap.addr()
+
+	m := New(Config{Host: host, Port: port, From: "no-reply@ff.example", TLS: TLSStartTLS})
+	err := m.SendMagicLink(context.Background(), "user@example.com", "https://ff.example/api/auth/email/callback?token=secret")
+	if !errors.Is(err, ErrStartTLSUnavailable) {
+		t.Fatalf("SendMagicLink err = %v, want ErrStartTLSUnavailable", err)
+	}
+
+	from, to, data := cap.payload(t)
+	if from != "" || len(to) != 0 || data != "" {
+		t.Fatalf("data leaked over cleartext: MAIL FROM %q, RCPT TO %v, DATA %q", from, to, data)
+	}
+}
+
+func TestEmptyTLSModeDefaultsToStartTLS(t *testing.T) {
+	cap := startCapture(t)
+	host, port := cap.addr()
+
+	m := New(Config{Host: host, Port: port, From: "no-reply@ff.example"})
+	if err := m.SendMagicLink(context.Background(), "user@example.com", "https://ff.example/x"); !errors.Is(err, ErrStartTLSUnavailable) {
+		t.Fatalf("SendMagicLink err = %v, want ErrStartTLSUnavailable (default mode is starttls)", err)
 	}
 }

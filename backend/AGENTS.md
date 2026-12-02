@@ -205,7 +205,15 @@ to status codes in the one place — `httpapi/respond.go`.
   `user` by verified email (magic link always proves it; OIDC only on
   `email_verified: true`), or — OIDC only — explicitly while authenticated
   (lets an already-signed-in user attach a provider identity whose email
-  isn't verified). Magic-link completion and invite acceptance never consult
+  isn't verified). That explicit link is authorized only by the user signed
+  in when the flow **started** (`oidc_login_state.link_user_id`, migration
+  `0033_oidc_state_link_user.sql`) and still signed in at the callback; a
+  session seen only on the callback never links (login CSRF), and the
+  identity resolves as an anonymous sign-in instead. `oidc/start` also binds
+  the flow to the browser with an `ff_oidc_state` cookie (`HttpOnly`,
+  `SameSite=Lax`, `Path=/api/auth/oidc/`, 10m); the callback clears it and
+  rejects (`ErrTokenInvalid`, 400) a missing or mismatched cookie *before*
+  consuming the stored state. Magic-link completion and invite acceptance never consult
   a session already on the request: each names one specific address, so
   completing either always resolves to that address's own account, never an
   unrelated account a stale/shared session cookie happens to belong to.
@@ -279,7 +287,9 @@ to status codes in the one place — `httpapi/respond.go`.
   `AUTH_CLEANUP_INTERVAL`; `RATE_LIMIT_IP_ENABLED`/`RATE_LIMIT_IP_REQUESTS`/
   `RATE_LIMIT_IP_WINDOW`/`RATE_LIMIT_EMAIL_REQUESTS`/`RATE_LIMIT_EMAIL_WINDOW`;
   `SMTP_HOST`/`SMTP_PORT`/`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_FROM`/`SMTP_TLS`
-  (`starttls|implicit|none`);
+  (`starttls|implicit|none`; `starttls` fails closed —
+  `mailer.ErrStartTLSUnavailable`, logged at `Error` — when the server
+  doesn't advertise STARTTLS, so plaintext needs an explicit `none`);
   `OIDC_ISSUER`/`OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET`/`OIDC_SCOPES`/`OIDC_LABEL`
   (button text, default `Single sign-on`).
   OIDC is optional — the client is built only when `OIDC_ISSUER` **and**
@@ -774,6 +784,27 @@ mechanics are load-bearing:
   request) still returns `404` — the embedded `404.html` if the bundle ships
   one, otherwise the default. Add new backend endpoints under `/api/` so they
   never collide with a frontend route.
+
+## Security headers
+
+`internal/httpapi/security.go`'s `securityHeaders` middleware wraps
+everything in `New` (outermost, so 404s, errors and recovered panics carry it
+too) and sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: same-origin` on every response, plus a
+`Content-Security-Policy` built **once at startup** by `buildCSP`:
+self-only scripts with no `'unsafe-inline'`, `style-src 'unsafe-inline'`
+(Leaflet/React style attributes), `img-src 'self' data:
+https://*.tile.openstreetmap.org`, `font-src 'self' data:`,
+`frame-ancestors 'none'`, `object-src 'none'`. Inline `<script>`s in the
+served `index.html` — the bundle's pre-paint theme script and any in
+`ANALYTICS_SCRIPT` — are allowed by SHA-256 hash: `buildIndex` (shared with
+`staticHandler`, deterministic) produces the served bytes and
+`inlineScriptHashes` (`inlinescript.go`, a small stdlib scanner) hashes them.
+`CSP_MODE` (`enforce`|`report-only`|`off`) and `CSP_{SCRIPT,CONNECT,IMG,
+STYLE,FRAME}_SRC_EXTRA` (`config.CSPConfig`; a source containing `;`/`,`
+fails `config.Load()`) are the operator escape hatches for third-party
+analytics. The baseline headers are sent in every mode. A frontend change
+that needs a new external origin must add it to `buildCSP`.
 
 ## Serving the API contract
 

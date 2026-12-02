@@ -506,9 +506,9 @@ func (a *AuthStore) SoftDeleteInvite(ctx context.Context, id string, now time.Ti
 
 func (a *AuthStore) CreateOIDCState(ctx context.Context, st auth.OIDCState) error {
 	_, err := a.pool.Exec(ctx,
-		`INSERT INTO oidc_login_state (state, nonce, pkce_verifier, provider, return_to, expires_at)
-		 VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6)`,
-		st.State, st.Nonce, st.PKCEVerifier, st.Provider, st.ReturnTo, st.ExpiresAt)
+		`INSERT INTO oidc_login_state (state, nonce, pkce_verifier, provider, return_to, link_user_id, expires_at)
+		 VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, '')::uuid, $7)`,
+		st.State, st.Nonce, st.PKCEVerifier, st.Provider, st.ReturnTo, st.LinkUserID, st.ExpiresAt)
 	return err
 }
 
@@ -516,8 +516,8 @@ func (a *AuthStore) ConsumeOIDCState(ctx context.Context, state string, now time
 	st := auth.OIDCState{State: state}
 	err := a.pool.QueryRow(ctx,
 		`DELETE FROM oidc_login_state WHERE state = $1
-		 RETURNING nonce, pkce_verifier, provider, COALESCE(return_to, ''), expires_at`,
-		state).Scan(&st.Nonce, &st.PKCEVerifier, &st.Provider, &st.ReturnTo, &st.ExpiresAt)
+		 RETURNING nonce, pkce_verifier, provider, COALESCE(return_to, ''), COALESCE(link_user_id::text, ''), expires_at`,
+		state).Scan(&st.Nonce, &st.PKCEVerifier, &st.Provider, &st.ReturnTo, &st.LinkUserID, &st.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return auth.OIDCState{}, auth.ErrTokenInvalid
 	}

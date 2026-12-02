@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **Mail now requires STARTTLS under the default `SMTP_TLS=starttls`.** If
+  the relay doesn't advertise STARTTLS, mail is no longer sent in cleartext:
+  the send fails and an error is logged. Set `SMTP_TLS=none` explicitly if a
+  plaintext relay is really intended (for example a local dev mail catcher).
+- **A Content-Security-Policy is enforced by default.** Inline scripts in
+  `ANALYTICS_SCRIPT` keep working (they are allowed by hash), but a snippet
+  that loads a script from, or sends data to, another origin must list it in
+  `CSP_SCRIPT_SRC_EXTRA` / `CSP_CONNECT_SRC_EXTRA` (also `CSP_IMG_SRC_EXTRA`,
+  `CSP_STYLE_SRC_EXTRA`, `CSP_FRAME_SRC_EXTRA`). `CSP_MODE=report-only`
+  reports violations without blocking; `CSP_MODE=off` disables the CSP.
+- Database migration `0033_oidc_state_link_user` runs automatically at
+  startup. OIDC sign-ins in progress during the upgrade fail once and need a
+  retry.
+
+### Security
+
+- **Fixed an OIDC login-CSRF account takeover.** An attacker could link
+  their own identity-provider account to a signed-in victim's account by
+  getting the victim to open the attacker's OIDC callback URL, and then sign
+  in as the victim. The callback now requires an `ff_oidc_state` cookie set
+  by `/api/auth/oidc/start` in the same browser, and a provider identity is
+  linked to a signed-in user only when that user also started the flow.
+- **SMTP STARTTLS can no longer be downgraded.** With `SMTP_TLS=starttls`,
+  a relay (or network attacker) that doesn't offer STARTTLS no longer causes
+  magic-link and invite mails, which carry sign-in tokens, to be sent in
+  cleartext.
+- **Security headers on every response:** `Content-Security-Policy`,
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and
+  `Referrer-Policy: same-origin`.
+
 ## [0.5.0] - 2026-10-12
 
 ### Upgrade notes

@@ -512,6 +512,18 @@ static bundle. Preview with `pnpm preview`. In production the Go backend
 embeds `out/` at compile time (root `Dockerfile`); a plain local `go build`
 serves an empty site until a real bundle is copied in.
 
+## Content-Security-Policy
+
+The backend serves the bundle under a strict CSP (`backend/internal/httpapi/
+security.go`, see `backend/AGENTS.md` → "Security headers"): scripts only
+from `'self'` plus hashes of `index.html`'s inline scripts (hashed
+automatically at startup, so editing the pre-paint theme script needs no CSP
+change), images from `'self'`, `data:` and `https://*.tile.openstreetmap.org`,
+`fetch` only to `'self'`, no iframes, no `eval`. Anything that loads from or
+talks to a **new external origin** (another tile server, a CDN font, a
+third-party API) is blocked until it is added to `buildCSP` in the same
+change — check the browser console for CSP violations.
+
 ## Before you're done
 
 ```bash

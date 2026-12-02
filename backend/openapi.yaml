@@ -2816,7 +2816,17 @@ paths:
             type: string
       responses:
         "302":
-          description: Redirect to the identity provider.
+          description: >-
+            Redirect to the identity provider. Sets the `ff_oidc_state` cookie
+            (HttpOnly, SameSite=Lax, Path=/api/auth/oidc/, 10-minute Max-Age)
+            carrying the issued `state`, binding the flow to this browser. If
+            the request is authenticated, only that same user may have the
+            resulting identity linked to their account at the callback.
+          headers:
+            Set-Cookie:
+              description: "`ff_oidc_state=<state>`"
+              schema:
+                type: string
         "404":
           description: OIDC is not configured on this instance.
         "429":
@@ -2829,11 +2839,21 @@ paths:
       description: >-
         Browser clients get a 302 with the ff_session cookie set. A client
         sending `Accept: application/json` instead gets 200 with a session token
-        in the body.
+        in the body. The request must carry the `ff_oidc_state` cookie set by
+        `/api/auth/oidc/start` in the same browser, equal to `state`; every
+        response clears that cookie. A session present on the callback links
+        the provider identity to its user only when that user also started
+        the flow.
       tags: [browser-flow]
       x-internal: true
       security: []
       parameters:
+        - name: ff_oidc_state
+          in: cookie
+          required: true
+          description: The state cookie set by /api/auth/oidc/start; must equal `state`.
+          schema:
+            type: string
         - name: state
           in: query
           required: true
@@ -2853,7 +2873,9 @@ paths:
         "302":
           description: Signed in; redirect to a safe in-app path.
         "400":
-          description: Missing/unknown state, provider error, or id_token verification failed.
+          description: >-
+            Missing/unknown state, missing or mismatched `ff_oidc_state`
+            cookie, provider error, or id_token verification failed.
         "429":
           $ref: "#/components/responses/TooManyRequests"
 

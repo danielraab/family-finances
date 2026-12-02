@@ -5,6 +5,10 @@ import "context"
 // CookieName is the session cookie for browser clients.
 const CookieName = "ff_session"
 
+// OIDCStateCookieName binds an OIDC flow's state to the browser that started
+// it: set by GET /api/auth/oidc/start, required and cleared by the callback.
+const OIDCStateCookieName = "ff_oidc_state"
+
 type contextKey int
 
 const (

@@ -15,7 +15,9 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/smtp"
 	"strings"
@@ -26,13 +28,19 @@ import (
 type TLSMode string
 
 const (
-	// TLSStartTLS dials plaintext then upgrades with STARTTLS (port 587).
+	// TLSStartTLS dials plaintext then upgrades with STARTTLS (port 587),
+	// failing the send if the server doesn't offer it.
 	TLSStartTLS TLSMode = "starttls"
 	// TLSImplicit dials straight into TLS (port 465).
 	TLSImplicit TLSMode = "implicit"
 	// TLSNone dials plaintext and stays there (local dev only).
 	TLSNone TLSMode = "none"
 )
+
+// ErrStartTLSUnavailable is returned when SMTP_TLS=starttls but the server
+// does not advertise STARTTLS: the mailer fails closed rather than falling
+// back to a cleartext session.
+var ErrStartTLSUnavailable = errors.New("server does not advertise STARTTLS")
 
 // Config is the SMTP connection configuration.
 type Config struct {
@@ -207,11 +215,19 @@ func (m *Mailer) connect(ctx context.Context) (*smtp.Client, error) {
 	}
 
 	if m.cfg.TLS == TLSStartTLS {
-		if ok, _ := client.Extension("STARTTLS"); ok {
-			if err := client.StartTLS(tlsCfg); err != nil {
-				client.Close()
-				return nil, fmt.Errorf("smtp STARTTLS: %w", err)
-			}
+		// Fail closed: a relay that doesn't offer STARTTLS — or a network
+		// attacker stripping it from the EHLO reply — must never cause the
+		// message (a magic link or invite carries a bearer sign-in token)
+		// to be sent in cleartext. Plaintext is an explicit SMTP_TLS=none.
+		if ok, _ := client.Extension("STARTTLS"); !ok {
+			client.Close()
+			slog.ErrorContext(ctx, "smtp: server does not offer STARTTLS; refusing to send in cleartext (set SMTP_TLS=none to allow plaintext)",
+				"host", m.cfg.Host, "port", m.cfg.Port)
+			return nil, fmt.Errorf("smtp %s: %w", address, ErrStartTLSUnavailable)
+		}
+		if err := client.StartTLS(tlsCfg); err != nil {
+			client.Close()
+			return nil, fmt.Errorf("smtp STARTTLS: %w", err)
 		}
 	}
 	return client, nil
