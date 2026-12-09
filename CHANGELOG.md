@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
 ### Upgrade notes
 
 - **Mail now requires STARTTLS under the default `SMTP_TLS=starttls`.** If
@@ -38,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Security headers on every response:** `Content-Security-Policy`,
   `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and
   `Referrer-Policy: same-origin`.
+
+### Build
+
+- Frontend dependencies updated, including i18next 27 and react-i18next
+  17.1; backend dependencies updated, including `go-oidc`, `pgx` and
+  `cbor`.
 
 ## [0.5.0] - 2026-10-12
 
