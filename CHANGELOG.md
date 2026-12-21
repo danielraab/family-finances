@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-21
+
+### Changed
+
+- Dependency updates: backend `kin-openapi`, and the frontend minor/patch
+  group including `react-i18next` 18. Biome config migrated to the new schema.
+
 ## [0.5.1] - 2026-12-09
 
 ### Upgrade notes
@@ -531,7 +538,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 Initial tagged snapshot of the project.
 
-[Unreleased]: https://github.com/danielraab/family-finances/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/danielraab/family-finances/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/danielraab/family-finances/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/danielraab/family-finances/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/danielraab/family-finances/compare/v0.4.6...v0.5.0
 [0.4.6]: https://github.com/danielraab/family-finances/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/danielraab/family-finances/compare/v0.4.4...v0.4.5
