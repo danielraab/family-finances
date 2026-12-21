@@ -11,11 +11,7 @@ export type Passkey = components["schemas"]["Passkey"];
  * or `failed` (any other rejection).
  */
 export type PasskeySignInResult =
-  | "ok"
-  | "cancelled"
-  | "rateLimited"
-  | "disabled"
-  | "failed";
+  "ok" | "cancelled" | "rateLimited" | "disabled" | "failed";
 
 /** Run the discoverable sign-in ceremony: start → browser prompt → finish. */
 export async function signInWithPasskey(): Promise<PasskeySignInResult> {

@@ -40,8 +40,7 @@ export type MappedEntryDraft = {
 export type RowIssue = { field: string; reason: string };
 
 export type MapRowResult =
-  | { ok: true; entry: MappedEntryDraft }
-  | { ok: false; errors: RowIssue[] };
+  { ok: true; entry: MappedEntryDraft } | { ok: false; errors: RowIssue[] };
 
 /**
  * The single implementation of "is this row valid and what entry does it
