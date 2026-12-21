@@ -4,14 +4,10 @@ import type { components } from "../api/schema";
 type Entry = components["schemas"]["Entry"];
 
 export type BulkFailureReason =
-  | "forbidden"
-  | "notFound"
-  | "invalid"
-  | "generic";
+  "forbidden" | "notFound" | "invalid" | "generic";
 
 export type BulkTaskOutcome =
-  | { ok: true }
-  | { ok: false; reason: BulkFailureReason };
+  { ok: true } | { ok: false; reason: BulkFailureReason };
 
 /**
  * One selected entry's unit of work for a bulk action — id/title are for
